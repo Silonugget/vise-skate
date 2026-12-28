@@ -850,23 +850,27 @@ M3 rot_z(float a) {
     return {{{c, -sn, 0}, {sn, c, 0}, {0, 0, 1}}};
 }
 
-void place() {
-    State& s = S();
-    if (!s.have_target) return;
+void place_entity(const vise::NativeHandle& h, const vise::Vec3& at, const vise::Vec3& rot) {
     vise::NativeCall c;
-    c.push_handle(s.ent);
-    c.push_vec3(s.target);
+    c.push_handle(h);
+    c.push_vec3(at);
     c.push_bool(false);
     c.push_bool(false);
     c.push_bool(false);
     c.push_f32(-1.0f);
     nat(nh::SET_ENTITY_COORDS_NO_OFFSET, c, "SET_ENTITY_COORDS_NO_OFFSET");
     vise::NativeCall r;
-    r.push_handle(s.ent);
-    r.push_vec3(s.target_rot);
+    r.push_handle(h);
+    r.push_vec3(rot);
     r.push_i32(2);
     r.push_bool(true);
     nat(nh::SET_ENTITY_ROTATION, r, "SET_ENTITY_ROTATION");
+}
+
+void place() {
+    State& s = S();
+    if (!s.have_target) return;
+    place_entity(s.ent,s.target,s.target_rot);
     ++s.placed;
 }
 
@@ -1648,6 +1652,8 @@ void apply_choice() {
 
 // ---- API ----------------------------------------------------------------------------------------------------------
 
+#include "trucks.inl"
+
 bool skateboard_selected() { return S().cfg.enabled && S().sel==0; }
 
 bool grip_frame(const SvOutput* out, GripFrame& g) {
@@ -1683,6 +1689,7 @@ void init(const vise_host_api_v1* host, const std::wstring& ini) {
         return end == buf || !std::isfinite(v) ? def : v;
     };
     s.cfg.enabled = num(L"board", 1) != 0;
+    trucks.enabled = num(L"board_articulated", 1) != 0;
     s.cfg.up = std::clamp(static_cast<float>(num(L"board_offset_up", 0.0)), -1.0f, 1.0f);
     s.cfg.fwd = std::clamp(static_cast<float>(num(L"board_offset_forward", 0.0)), -1.0f, 1.0f);
     s.cfg.side = std::clamp(static_cast<float>(num(L"board_offset_side", 0.0)), -1.0f, 1.0f);
@@ -2174,6 +2181,7 @@ void on_start() {
 }
 
 void on_stop(const char* why) {
+    truck_release();
     State& s = S();
     if (s.want == Mode::off && s.st == St::none) return;
     if (s.st == St::live) hand_detach(why);
@@ -2211,6 +2219,7 @@ void on_stop(const char* why) {
 // Put-away (lifecycle mode): the board leaves the hand and is hidden, not dropped; the entity is kept so the next
 // start shows it again without a create task. A board still spawning is cancelled as on_stop does.
 void on_put_away(const char* why) {
+    truck_release();
     State& s = S();
     if (s.want == Mode::off && s.st == St::none) return;
     if (s.st != St::live) return on_stop(why);
@@ -2405,6 +2414,7 @@ void tick(const SvOutput* out, HMODULE rt_mod, const void* rt) {
             }
         }
     }
+    truck_tick(out,rt_mod,rt);
 }
 
 void VISE_CALL menu_action(void*) { S().menu_req.store(true); }
@@ -2472,6 +2482,7 @@ void shutdown() {
 bool spawn_ready() { return S().host && engine_ready(); }
 
 bool owns_entity(const vise::NativeHandle& h) {
+    if (truck_owns(h)) return true;
     const vise::NativeHandle& e = S().ent;
     return h.valid() && e.valid() && e.lo == h.lo && e.hi == h.hi;
 }
